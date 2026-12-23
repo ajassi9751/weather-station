@@ -2,7 +2,7 @@
 use cc::Build;
 
 #[cfg(not(feature = "rust_only"))]
-use std::fs::{read_dir, write};
+use std::fs::{read_dir, read_to_string, write};
 
 #[cfg(not(feature = "rust_only"))]
 use std::process::exit;
@@ -10,23 +10,26 @@ use std::process::exit;
 // Only compiles if c code is allowed
 #[cfg(not(feature = "rust_only"))]
 fn main() {
+    // Without this, cargo doesn't notice changes to the c code and keeps using the old compiled version
+    println!("cargo:rerun-if-changed=c");
+    println!("cargo:rerun-if-changed=build.rs");
     // Handle setting c macros based on features
     #[cfg(feature = "no_pi")]
     {
-        write("c/test.h",
+        write_if_changed("c/test.h",
             "// Make TEST 1 to enable main functions in code, this wont allow rust to compile though\n// Make it 0 to get rid of main functions in code so rust can compile\n#ifndef TESTH\n#define TESTH\n#define TEST 0\n#endif\n"
         ).expect("Couldn't write to c/test.h");
-        write(
+        write_if_changed(
             "c/pi.h",
             "// Allows compiling c code that relies on wiringPi if USE_PI is set to 1\n#ifndef PI\n#define PI\n#define USE_PI 0\n#endif\n",
         ).expect("Couldn't write to c/pi.h");
     }
     #[cfg(not(feature = "no_pi"))]
     {
-        write("c/test.h",
+        write_if_changed("c/test.h",
             "// Make TEST 1 to enable main functions in code, this wont allow rust to compile though\n// Make it 0 to get rid of main functions in code so rust can compile\n#ifndef TESTH\n#define TESTH\n#define TEST 0\n#endif\n"
         ).expect("Couldn't write to c/test.h");
-        write(
+        write_if_changed(
             "c/pi.h",
             "// Allows compiling c code that relies on wiringPi if USE_PI is set to 1\n#ifndef PI\n#define PI\n#define USE_PI 1\n#endif\n",
         ).expect("Couldn't write to c/pi.h");
@@ -53,6 +56,15 @@ fn main() {
 // If c compilation is disabled, use this main
 #[cfg(feature = "rust_only")]
 fn main() {}
+
+// Leaves the file alone if it is already right, or cargo would think that the c code changed every time
+#[cfg(not(feature = "rust_only"))]
+fn write_if_changed(path: &str, contents: &str) -> std::io::Result<()> {
+    if read_to_string(path).is_ok_and(|old| old == contents) {
+        return Ok(());
+    }
+    write(path, contents)
+}
 
 #[cfg(not(feature = "rust_only"))]
 fn get_file_paths(filenames: &mut Vec<String>, path: &str) {
