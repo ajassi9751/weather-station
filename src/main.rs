@@ -3,9 +3,16 @@
 mod c;
 // Stuff for csvs
 mod io;
+// Sensors that are read with rust code
+#[cfg(any(test, not(feature = "no_pi")))]
+mod bme280;
+#[cfg(any(test, not(feature = "no_pi")))]
+mod dht11;
+#[cfg(not(feature = "no_pi"))]
+mod sensor_tests;
 // Used for multithreading and data collection
 #[cfg(not(feature = "no_pi"))]
-use std::{thread, time, sync::{Arc, Mutex}, process::Command};
+use std::{thread, time, sync::{Arc, Mutex}};
 
 // Manages files and has the Data type
 use crate::io::{csvmanager::csvmanager, data::Data};
@@ -51,6 +58,10 @@ fn main() {
     }
     #[cfg(not(feature = "no_pi"))]
     {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if !args.is_empty() {
+            return sensor_tests::run(&args);
+        }
         pi_data();
     }
 }
@@ -104,15 +115,15 @@ fn pi_data() {
             move || {
                 loop {
                     // If the sensor fails, save empty cells and try again next time
-                    let (temperature, humidity, pressure) = read_bme280().unwrap_or_else(|e| {
+                    let reading = bme280::read_station_sensor().unwrap_or_else(|e| {
                         eprintln!("BME280 reading failed: {}", e);
-                        (f64::NAN, f64::NAN, f64::NAN)
+                        bme280::Reading { temperature: f64::NAN, humidity: f64::NAN, pressure: f64::NAN }
                     });
                     {
                         let mut man = csvman_clone.lock().expect("Couldn't obtain mutex lock");
-                        man.give_data(Data::Tempurature(temperature));
-                        man.give_data(Data::Humidity(humidity));
-                        man.give_data(Data::AirPressure(pressure));
+                        man.give_data(Data::Tempurature(reading.temperature));
+                        man.give_data(Data::Humidity(reading.humidity));
+                        man.give_data(Data::AirPressure(reading.pressure));
                     }
                     // Wait for the next reading
                     thread::sleep(time::Duration::from_secs(DATA_FREQUENCY));
@@ -124,24 +135,6 @@ fn pi_data() {
     // Join all handles
     for handle in handles {
         handle.join().unwrap();
-    }
-}
-
-// Runs the python script, which prints temperature, humidity and pressure on separate lines
-#[cfg(not(feature = "no_pi"))]
-fn read_bme280() -> Result<(f64, f64, f64), String> {
-    let command = Command::new("./python/python/bin/python")
-        .arg("./python/BME-clean.py")
-        .output()
-        .map_err(|e| format!("couldn't run ./python/python/bin/python: {}", e))?;
-    if !command.status.success() {
-        return Err(String::from_utf8_lossy(&command.stderr).trim().to_string());
-    }
-    let output = String::from_utf8_lossy(&command.stdout);
-    let values: Vec<f64> = output.lines().filter_map(|line| line.trim().parse().ok()).collect();
-    match values[..] {
-        [temperature, humidity, pressure] => Ok((temperature, humidity, pressure)),
-        _ => Err(format!("unexpected output: {:?}", output)),
     }
 }
 

@@ -1,3 +1,0 @@
-# Make sure to use sudo raspi-config, interface options, then enable I2C
-pimoroni-bme280
-smbus
