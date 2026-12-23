@@ -36,6 +36,21 @@ cd weather-station
 cargo run
 ```
 
+To set up Python for the BME280 (once, from the weather-station folder, after enabling I2C in raspi-config):
+```Bash
+python3 -m venv python/python
+python/python/bin/pip install -r python/requirements.txt
+```
+
+To start the program when the Pi boots, change the user and paths in weather-station.service to match your Pi, then run:
+```Bash
+cargo build --release
+sudo cp weather-station.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now weather-station
+```
+To see its messages, run `journalctl -u weather-station`
+
 The build.rs file does all the heavy lifting of compiling c code and linking for you
 
 Note: This project is unstable currently so builds may fail sometimes

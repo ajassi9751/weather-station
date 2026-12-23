@@ -1,0 +1,13 @@
+# Copy to /etc/systemd/system/ and change "pi" and the paths to match your Pi.
+[Unit]
+Description=Weather station readings
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/weather-station
+ExecStart=/home/pi/weather-station/target/release/weather-station
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

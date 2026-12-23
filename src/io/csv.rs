@@ -1,5 +1,5 @@
-use std::fs::read_to_string;
-use std::fs::write;
+use std::fs::{OpenOptions, read_to_string, write};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 #[allow(non_camel_case_types, reason = "csv is the file format name so making it CSV or Csv doesn't make sense")]
 #[derive(Debug, Clone, PartialEq)]
@@ -60,25 +60,22 @@ impl csv {
         {
             println!("File path: {}", file_path);
         }
-        let file_contents = read_to_string(file_path)?;
-        #[cfg(debug_assertions)]
-        {
-            println!("Completed read");
-        }
-        let mut contents = file_contents;
-        let mut is_first_iter = true;
-        self.body.push(row.clone());
-        for string in row {
-            if !is_first_iter {
-                contents = contents + "," + string.as_str();
-            } else {
-                contents += string.as_str();
-                is_first_iter = false;
+        // Only add to the end of the file, so a power cut can't lose the earlier rows
+        let mut file = OpenOptions::new().read(true).append(true).open(file_path)?;
+        let mut line = row.join(",") + "\n";
+        // If a power cut left a half written row, start on a new line
+        if file.metadata()?.len() > 0 {
+            let mut last = [0u8; 1];
+            file.seek(SeekFrom::End(-1))?;
+            file.read_exact(&mut last)?;
+            if last[0] != b'\n' {
+                line.insert(0, '\n');
             }
         }
-        contents += "\n";
-        write(file_path, contents)?;
-        Ok(())
+        self.body.push(row);
+        file.write_all(line.as_bytes())?;
+        // Make sure the row is really on the SD card
+        file.sync_data()
     }
     pub fn new_row(&mut self, row: Vec<String>) {
         self.body.push(row);
@@ -122,6 +119,8 @@ impl csv {
                     current_vec.push(current_element.clone());
                     current_element = String::from("");
                 } else if char == '\n' {
+                    current_vec.push(current_element.clone());
+                    current_element = String::from("");
                     body.push(current_vec.clone());
                     current_vec = Vec::new();
                 } else {

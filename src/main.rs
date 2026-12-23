@@ -60,13 +60,11 @@ const DATA_FREQUENCY: u64 = 20;
 
 #[cfg(not(feature = "no_pi"))]
 fn pi_data() {
-    // Get garbage data out of the BME280
-    let _ = Command::new("./python/python/bin/python ./python/BME-clean.py");
     // Set up headers
     let headers: Vec<String> = vec![
         String::from("Tempurature (C°)"),
         String::from("Humidity (%)"),
-        String::from("Air Pressure (kPa)"), // Unit might not be kPa
+        String::from("Air Pressure (hPa)"),
         String::from("Wind Speed (m/s)")
     ];
     // The csv manager instance
@@ -105,20 +103,18 @@ fn pi_data() {
         let handle = thread::spawn(
             move || {
                 loop {
-                    let command = Command::new("./python/python/bin/python")
-                        .arg("./python/BME-clean.py")
-                        .output()
-                        .expect("Failed to run command");
-                    let output = String::from_utf8_lossy(&command.stdout);
-                    // Split by the new lines
-                    let parsed_output: Vec<&str> = output.split('\n').collect();
+                    // If the sensor fails, save empty cells and try again next time
+                    let (temperature, humidity, pressure) = read_bme280().unwrap_or_else(|e| {
+                        eprintln!("BME280 reading failed: {}", e);
+                        (f64::NAN, f64::NAN, f64::NAN)
+                    });
                     {
                         let mut man = csvman_clone.lock().expect("Couldn't obtain mutex lock");
-                        man.give_data(Data::Tempurature(parsed_output[0].parse().unwrap()));
-                        man.give_data(Data::Humidity(parsed_output[1].parse().unwrap()));
-                        man.give_data(Data::AirPressure(parsed_output[2].parse().unwrap()));
+                        man.give_data(Data::Tempurature(temperature));
+                        man.give_data(Data::Humidity(humidity));
+                        man.give_data(Data::AirPressure(pressure));
                     }
-                    // Wait for 5 minutes
+                    // Wait for the next reading
                     thread::sleep(time::Duration::from_secs(DATA_FREQUENCY));
                 }
             }
@@ -128,6 +124,24 @@ fn pi_data() {
     // Join all handles
     for handle in handles {
         handle.join().unwrap();
+    }
+}
+
+// Runs the python script, which prints temperature, humidity and pressure on separate lines
+#[cfg(not(feature = "no_pi"))]
+fn read_bme280() -> Result<(f64, f64, f64), String> {
+    let command = Command::new("./python/python/bin/python")
+        .arg("./python/BME-clean.py")
+        .output()
+        .map_err(|e| format!("couldn't run ./python/python/bin/python: {}", e))?;
+    if !command.status.success() {
+        return Err(String::from_utf8_lossy(&command.stderr).trim().to_string());
+    }
+    let output = String::from_utf8_lossy(&command.stdout);
+    let values: Vec<f64> = output.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    match values[..] {
+        [temperature, humidity, pressure] => Ok((temperature, humidity, pressure)),
+        _ => Err(format!("unexpected output: {:?}", output)),
     }
 }
 

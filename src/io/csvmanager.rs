@@ -2,7 +2,7 @@
 use crate::c::ctime::get_c_time;
 use crate::io::csv::csv;
 use chrono::{Datelike, Duration, Local};
-use std::fs::{read_to_string, write};
+use std::fs::{create_dir_all, metadata, read_to_string, write};
 
 const HOME_DIRECTORY: &'static str = "data/";
 
@@ -16,7 +16,7 @@ fn get_c_time() -> String {
 pub struct csvmanager {
     // Manages adding times and creating weekly csvs, as well as file paths
     currentcsv: csv,     // Holds the current csv
-    rowque: Vec<String>, // Holds info to be put into the row
+    rowque: Vec<Option<String>>, // Holds info to be put into the row, None until it arrives
     prevcsvpath: String,
 }
 
@@ -27,6 +27,7 @@ impl csvmanager {
     // If that fails it just ignores it and moves on as it will auto create the file later on
     // If the weeks don't match, it writes this week to the manager file
     pub fn new(mut headers: Vec<String>) -> csvmanager {
+        create_dir_all(HOME_DIRECTORY).expect("Error creating the data folder");
         headers.push(String::from("Date and Time"));
         let mut temp_csv = csv::new_default();
         let vecsize = headers.len();
@@ -61,8 +62,7 @@ impl csvmanager {
             write(HOME_DIRECTORY.to_owned() + "csvmanager.txt", &csvname)
                 .expect("Error writing to file");
         }
-        let mut rowque: Vec<String> = Vec::new();
-        rowque.resize(vecsize, String::from(""));
+        let rowque: Vec<Option<String>> = vec![None; vecsize];
         csvmanager {
             currentcsv: temp_csv,
             rowque: rowque,
@@ -82,30 +82,29 @@ impl csvmanager {
             // Check this
             return;
         }
-        if self.rowque[position].is_empty() {
-            self.rowque[position] = value;
-            #[cfg(debug_assertions)]
-            {
-                println!("{:?}", self.rowque);
-            }
-            self.try_to_write_row();
+        // A newer value replaces one that is still waiting
+        self.rowque[position] = Some(value);
+        #[cfg(debug_assertions)]
+        {
+            println!("{:?}", self.rowque);
         }
+        self.try_to_write_row();
     }
     // Tries to write a row by checking if any spaces are empty
     // If its valid, it adds the data and time and calls the write function
     fn try_to_write_row(&mut self) {
-        for (i, string) in self.rowque.iter().enumerate() {
-            // Last element should be ""
+        for (i, cell) in self.rowque.iter().enumerate() {
+            // Last element should be None
             if i == self.rowque.len() - 1 {
                 break;
             }
-            if string.is_empty() {
+            if cell.is_none() {
                 return;
             }
         }
         // Make the last element the time and date
         let rowque_index: usize = self.rowque.len() - 1;
-        self.rowque[rowque_index] = get_c_time();
+        self.rowque[rowque_index] = Some(get_c_time());
         // Write the row
         self.write_row();
     }
@@ -115,25 +114,27 @@ impl csvmanager {
         {
             println!("writing row");
         }
-        let length = self.rowque.len();
+        let empty = vec![None; self.rowque.len()];
         // Dumb heap allocation for no reason
         let csvpath = self.get_csv_path().to_owned();
-        let rowque = self.rowque.clone();
+        let rowque: Vec<String> = std::mem::replace(&mut self.rowque, empty)
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect();
         #[cfg(debug_assertions)]
         {
             println!("Rowque:\n{:?}", rowque);
         }
-        if !std::path::Path::new(&csvpath).exists() {
+        // A missing or empty file needs the headers too
+        let result = if metadata(&csvpath).map_or(true, |m| m.len() == 0) {
             self.currentcsv.new_row(rowque);
-            // Should use the result here
-            let _ = self.currentcsv.save_to_file(&csvpath);
+            self.currentcsv.save_to_file(&csvpath)
+        } else {
+            self.currentcsv.write_new_row(&csvpath, rowque)
+        };
+        if let Err(e) = result {
+            eprintln!("Couldn't save a row to {}: {}", csvpath, e);
         }
-        else {
-            // Should use the result here
-            let _ = self.currentcsv.write_new_row(&csvpath, rowque); 
-        }
-        self.rowque = Vec::new();
-        self.rowque.resize(length, String::from(""));
     }
     // Gets the path of the csv right now
     // Changes the csv if needed but idk if that should be done here
@@ -158,12 +159,11 @@ impl csvmanager {
     // Changes to a "new" csv by removing the body of it and writing to csvmanager.txt
     fn change_csv(&mut self) {
         self.currentcsv.remove_body();
-        // Maybe don't use .expect becuase this runs every week and could lead to data loss upon restart
-        write(
-            HOME_DIRECTORY.to_owned() + "csvmanager.txt",
-            &self.prevcsvpath,
-        )
-        .expect("Error writing to file");
+        // csvmanager.txt holds the file name without the folder, same as in new()
+        let csvname = self.prevcsvpath.trim_start_matches(HOME_DIRECTORY);
+        if let Err(e) = write(HOME_DIRECTORY.to_owned() + "csvmanager.txt", csvname) {
+            eprintln!("Couldn't update csvmanager.txt: {}", e);
+        }
     }
 }
 
