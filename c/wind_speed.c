@@ -14,8 +14,10 @@
 #define MEASURE_SECONDS 10
 // Time between looking at the sensor, short enough to not miss a rotation
 #define POLL_MICROSECONDS 1000
-// Distance between the centers of two opposite cups
-#define VANE_DIAMETER_MM 125
+// Distance between the centers of two opposite cups, not between their outer edges (that is 135 mm)
+// It is from the CAD file of the spinner (newspinner.stl). Measure it again if the spinner is changed,
+// because the wind speed is proportional to it
+#define VANE_DIAMETER_MM 100
 #define MM_PER_M 1000
 // The cups move slower than the wind, so their speed is multiplied by this
 // The value is a guess, compare with a real anemometer to improve it
