@@ -10,18 +10,27 @@ pub const PIN: i32 = 17;
 // Water needed to move the bucket once, from the instructions. Every print is a bit different, so
 // measure it with cargo run -- rain and change it here
 pub const ML_PER_TIP: f64 = 2.52;
-// The opening of the funnel (Imbuto.stl) is 154 mm x 94 mm
-const FUNNEL_AREA_MM2: f64 = 154.0 * 94.0;
-// Rain in mm is the volume in mm3 divided by the area, and 1 ml is 1000 mm3. This gives 0.174 mm
-pub const MM_PER_TIP: f64 = ML_PER_TIP * 1000.0 / FUNNEL_AREA_MM2;
+// The size of the funnel's opening (Imbuto.stl)
+const FUNNEL_LENGTH_MM: f64 = 154.0;
+const FUNNEL_WIDTH_MM: f64 = 94.0;
+const FUNNEL_AREA_MM2: f64 = FUNNEL_LENGTH_MM * FUNNEL_WIDTH_MM;
+const MM3_PER_ML: f64 = 1000.0;
+// Rain in mm is the volume in mm3 divided by the area. This gives 0.174 mm
+pub const MM_PER_TIP: f64 = ML_PER_TIP * MM3_PER_ML / FUNNEL_AREA_MM2;
 
 // The sensor has to stay the same for this long to count, so a bouncing bucket isn't counted twice
 const SETTLE_TIME: Duration = Duration::from_millis(100);
+// How often to look at the sensor
 #[cfg(not(feature = "no_pi"))]
 pub const POLL_TIME: Duration = Duration::from_millis(10);
+// How long the pin gets to reach its level after it is set up
+#[cfg(not(feature = "no_pi"))]
+const PIN_SETUP_TIME: Duration = Duration::from_millis(10);
 
 pub struct TipCounter {
+    // The sensor's level in the position that the bucket is resting in
     position: i32,
+    // When the level became different, None while it is the same as position
     changed_at: Option<Instant>,
 }
 
@@ -60,7 +69,7 @@ pub fn setup() {
     // Hall sensors only pull the pin low, so the Pi has to pull it high
     wiring_pi::pull_up(PIN);
     // Let the pin reach its level, or the first reading could look like a tip
-    std::thread::sleep(Duration::from_millis(10));
+    std::thread::sleep(PIN_SETUP_TIME);
 }
 
 #[cfg(test)]

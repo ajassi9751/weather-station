@@ -1,4 +1,11 @@
 use std::ffi::c_double;
+
+// These two have to be the same as CHANNEL and MEASURE_SECONDS in c/wind_speed.c
+// The GPIO pin of the wind sensor, pin 12 on the Pi
+pub const PIN: i32 = 18;
+// How long one measurement takes
+pub const MEASURE_SECONDS: u64 = 10;
+
 #[repr(C)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wind_data {

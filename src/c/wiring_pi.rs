@@ -10,6 +10,7 @@ mod c {
     }
 }
 
+// These values are from wiringPi.h
 pub const LOW: i32 = 0;
 pub const HIGH: i32 = 1;
 pub const INPUT: i32 = 0;

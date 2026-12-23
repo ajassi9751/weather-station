@@ -8,7 +8,19 @@
 #include <wiringPi.h>
 #include "test.h"
 
+// GPIO pin of the DHT11
 #define CHANNEL 22
+// Pulling the pin low for this long (20 ms) asks for a reading
+#define REQUEST_MICROSECONDS 20000
+// The sensor sends 5 numbers of 8 bits
+#define DATA_BITS 40
+#define BITS_PER_NUMBER 8
+// Stop counting a high signal after this many checks
+#define MAX_COUNT 100
+// A high signal that lasts for fewer checks than this is a 0
+#define ONE_BIT_COUNT 8
+// Room for the bits, more than needed
+#define DATA_SIZE 100
 // This macro replicates the python y = x[0:1] syntax
 // It also keeps list1i in its own scope so it doesn't cause redefinition issues
 // Enter the first array [y], then the second [x], then range1 [0], then range2 [1]
@@ -28,7 +40,7 @@
 // The last number that we get should be equal all the others combined so it serves as a check
 void print_temp_humidity () {
 	printf("Start\n");
-	int data[100];
+	int data[DATA_SIZE];
 	int j = 0;
 	int datai = 0;
 	wiringPiSetupGpio();
@@ -37,7 +49,7 @@ void print_temp_humidity () {
 	pinMode(CHANNEL, OUTPUT);
 	// Seems to configure the pin by writing low and then high to the pin
 	digitalWrite(CHANNEL, LOW);
-	delayMicroseconds(20000);
+	delayMicroseconds(REQUEST_MICROSECONDS);
 	digitalWrite(CHANNEL, HIGH);
 	// Possibly change the pin to input mode
 	pinMode(CHANNEL, INPUT);
@@ -48,21 +60,21 @@ void print_temp_humidity () {
 	while (digitalRead(CHANNEL)==HIGH) {
 		continue;
 	}
-	// Gather 40 points of data
-	while (j<40) {
+	// Gather DATA_BITS points of data
+	while (j<DATA_BITS) {
 		int k = 0;
 		// Ignore low signals
 		while (digitalRead(CHANNEL)==LOW) {
 			continue;
 		}
-		// Wait for 100 high signals or until there is a low signal
+		// Wait for MAX_COUNT high signals or until there is a low signal
 		while (digitalRead(CHANNEL)==HIGH) {
 			k++;
-			if (k>100)
+			if (k>MAX_COUNT)
 				break;
 		}
 		// There was a low signal quickly after the long then write a 0 to the data
-		if (k<8) {
+		if (k<ONE_BIT_COUNT) {
 			data[datai] = 0;
 			datai++;
 		} // If there was a low signal after a longer time or none at all then write a 1 to data
@@ -85,16 +97,16 @@ void print_temp_humidity () {
 	}
 	// Please no buffer overflow
 	// Create 5 smaller lists that all hold different segments of the data list
-	int humidity_bit[8];
-	LIST_SEGMENT(humidity_bit, data, 0, 8)
-	int humidity_point_bit[8];
-	LIST_SEGMENT(humidity_point_bit, data, 8, 16)
-	int temperature_bit[8];
-	LIST_SEGMENT(temperature_bit, data, 16, 24)
-	int temperature_point_bit[8];
-	LIST_SEGMENT(temperature_point_bit, data, 24, 32)
-	int check_bit[8];
-	LIST_SEGMENT(check_bit, data, 32, 40)
+	int humidity_bit[BITS_PER_NUMBER];
+	LIST_SEGMENT(humidity_bit, data, 0, BITS_PER_NUMBER)
+	int humidity_point_bit[BITS_PER_NUMBER];
+	LIST_SEGMENT(humidity_point_bit, data, BITS_PER_NUMBER, 2 * BITS_PER_NUMBER)
+	int temperature_bit[BITS_PER_NUMBER];
+	LIST_SEGMENT(temperature_bit, data, 2 * BITS_PER_NUMBER, 3 * BITS_PER_NUMBER)
+	int temperature_point_bit[BITS_PER_NUMBER];
+	LIST_SEGMENT(temperature_point_bit, data, 3 * BITS_PER_NUMBER, 4 * BITS_PER_NUMBER)
+	int check_bit[BITS_PER_NUMBER];
+	LIST_SEGMENT(check_bit, data, 4 * BITS_PER_NUMBER, DATA_BITS)
 	// Create corresponding variables for the lists
 	// These should be i8_t becuase the lists are exactly 8 bits so it makes sense
 	// But that makes printing more annoying so ill change it later
@@ -104,12 +116,12 @@ void print_temp_humidity () {
 	int temperature_point = 0;
 	int check = 0;
 	// Decodes a bianary number into decimal form
-	for (int i = 0; i < 8; i++) {
-		humidity += pow(humidity_bit[i] * 2, 7 - i);
-		humidity_point += pow(humidity_point_bit[i] * 2, 7 - i);
-		temperature += pow(temperature_bit[i] * 2, 7 - i);
-		temperature_point += pow(temperature_point_bit[i] * 2, 7 - i);
-		check += pow(check_bit[i] * 2, 7 - i);
+	for (int i = 0; i < BITS_PER_NUMBER; i++) {
+		humidity += pow(humidity_bit[i] * 2, BITS_PER_NUMBER - 1 - i);
+		humidity_point += pow(humidity_point_bit[i] * 2, BITS_PER_NUMBER - 1 - i);
+		temperature += pow(temperature_bit[i] * 2, BITS_PER_NUMBER - 1 - i);
+		temperature_point += pow(temperature_point_bit[i] * 2, BITS_PER_NUMBER - 1 - i);
+		check += pow(check_bit[i] * 2, BITS_PER_NUMBER - 1 - i);
 	}
 	int tmp = humidity + humidity_point + temperature + temperature_point;
 	// The check number should be the same as the as of the others combined

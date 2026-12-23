@@ -25,9 +25,8 @@ use crate::io::{csvmanager::csvmanager, data::Data};
 // Then use sudo apt install ./[filename]
 // Wiringpi is only build for arm so it will have to be tested on the pi
 
-// This program is optimized for battery usage and will poll instruments every 5 min and should take
-// Battery life into account
-// Writing to files will not use buffered writes as every 5 min makes them worthless
+// This program polls the instruments every DATA_FREQUENCY seconds and should take battery life into account
+// Writing to files will not use buffered writes, so every row is saved right away
 fn main() {
     // let headers: Vec<String> = vec![String::from("Temp"), String::from("Coolness")];
     // let body: Vec<Vec<String>> = vec![
@@ -70,12 +69,13 @@ fn main() {
     }
 }
 
+// Seconds between two rows in the csv. It has to be more than wind_speed::MEASURE_SECONDS
 #[cfg(not(feature = "no_pi"))]
 const DATA_FREQUENCY: u64 = 20;
 
 #[cfg(not(feature = "no_pi"))]
 fn pi_data() {
-    // Set up headers
+    // Set up headers, in the same order as the column numbers in io/data.rs
     let headers: Vec<String> = vec![
         String::from("Tempurature (C°)"),
         String::from("Humidity (%)"),
@@ -105,8 +105,8 @@ fn pi_data() {
                         let mut man = csvman_clone.lock().expect("Couldn't obtain mutex lock");
                         man.give_data(Data::WindSpeed(value.windspeed));
                     }
-                    // 300 seconds is 5 minutes and it takes 10 seconds to measure so the rate stays consistent
-                    thread::sleep(time::Duration::from_secs(DATA_FREQUENCY-10));
+                    // Measuring already took some of the time, so only wait for the rest to keep the rate consistent
+                    thread::sleep(time::Duration::from_secs(DATA_FREQUENCY - c::wind_speed::MEASURE_SECONDS));
                 }
             }
         );
@@ -145,6 +145,7 @@ fn pi_data() {
         let handle = thread::spawn(
             move || {
                 let mut counter = rain_gauge::TipCounter::new(rain_gauge::read_level());
+                // Tips since the last time rain was given to the csv manager
                 let mut tips = 0;
                 let mut last_given = time::Instant::now();
                 loop {

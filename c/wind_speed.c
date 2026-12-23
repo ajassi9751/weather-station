@@ -6,18 +6,32 @@
 #include <time.h>
 #include <math.h>
 #include "test.h"
+
+// CHANNEL and MEASURE_SECONDS have to be the same as PIN and MEASURE_SECONDS in src/c/wind_speed.rs
+// The GPIO pin of the infrared sensor that sees the anemometer turn, pin 12 on the Pi
 #define CHANNEL 18
+// How long to count rotations
+#define MEASURE_SECONDS 10
+// Time between looking at the sensor, short enough to not miss a rotation
+#define POLL_MICROSECONDS 1000
+// Distance between the centers of two opposite cups
+#define VANE_DIAMETER_MM 125
+#define MM_PER_M 1000
+// The cups move slower than the wind, so their speed is multiplied by this
+// The value is a guess, compare with a real anemometer to improve it
+#define ANEMOMETER_FACTOR 2.5
+#define MPH_PER_M_PER_S 2.237
 
 void print_wind_speed () {
 	wiringPiSetupGpio();
 	pinMode(CHANNEL, INPUT);
-    const double vane_diameter = 125;
-    const double vane_circ = (vane_diameter/1000)*M_PI;
-    const double afactor = 2.5;
+    // How far the cups move in one rotation, in meters
+    const double vane_circ = ((double)VANE_DIAMETER_MM/MM_PER_M)*M_PI;
     printf("Measuring wind speed...\n");
     double rotations = 0;
+    // 1 while the sensor is on, so one pass of the marker is only counted once
     int trigger = 0;
-    const long endtime = time(NULL) + 10;
+    const long endtime = time(NULL) + MEASURE_SECONDS;
     const int sensorstart = digitalRead(CHANNEL)==HIGH;
     while (time(NULL)<endtime) {
         if (digitalRead(CHANNEL)==HIGH && trigger==0) {
@@ -26,26 +40,27 @@ void print_wind_speed () {
         }
         if (digitalRead(CHANNEL)==LOW)
             trigger = 0;
-    	delayMicroseconds(1000);
+    	delayMicroseconds(POLL_MICROSECONDS);
     }
+    // If the sensor was already on and nothing moved, that one count is not a rotation
     if (rotations==1 && sensorstart==1)
         rotations = 0;
-    double rots_per_second = ((double)rotations)/10;
-    double windspeed = rots_per_second*vane_circ*afactor;
+    double rots_per_second = ((double)rotations)/MEASURE_SECONDS;
+    double windspeed = rots_per_second*vane_circ*ANEMOMETER_FACTOR;
     printf("%f rotations = %f rotations/second\n", rotations, rots_per_second);
-    printf("Windspeed is %f m/s = %f mph\n", windspeed, windspeed*2.237);
+    printf("Windspeed is %f m/s = %f mph\n", windspeed, windspeed*MPH_PER_M_PER_S);
 }
 
 void get_wind_speed (Wind_data* data) {
 	wiringPiSetupGpio();
 	pinMode(CHANNEL, INPUT);
-    const double vane_diameter = 125;
-    const double vane_circ = (vane_diameter/1000)*M_PI;
-    const double afactor = 2.5;
+    // How far the cups move in one rotation, in meters
+    const double vane_circ = ((double)VANE_DIAMETER_MM/MM_PER_M)*M_PI;
     // printf("Measuring wind speed...\n");
     double rotations = 0;
+    // 1 while the sensor is on, so one pass of the marker is only counted once
     int trigger = 0;
-    const long endtime = time(NULL) + 10;
+    const long endtime = time(NULL) + MEASURE_SECONDS;
     const int sensorstart = digitalRead(CHANNEL)==HIGH;
     while (time(NULL)<endtime) {
         if (digitalRead(CHANNEL)==HIGH && trigger==0) {
@@ -54,18 +69,19 @@ void get_wind_speed (Wind_data* data) {
         }
         if (digitalRead(CHANNEL)==LOW)
             trigger = 0;
-    	delayMicroseconds(1000);
+    	delayMicroseconds(POLL_MICROSECONDS);
     }
+    // If the sensor was already on and nothing moved, that one count is not a rotation
     if (rotations==1 && sensorstart==1)
         rotations = 0;
-    double rots_per_second = ((double)rotations)/10;
-    double windspeed = rots_per_second*vane_circ*afactor;
+    double rots_per_second = ((double)rotations)/MEASURE_SECONDS;
+    double windspeed = rots_per_second*vane_circ*ANEMOMETER_FACTOR;
     data->rotations = rotations;
     data->rots_per_second = rots_per_second;
     data->windspeed = windspeed;
-    data->windspeedMPH = windspeed*2.237;
+    data->windspeedMPH = windspeed*MPH_PER_M_PER_S;
     // printf("%d rotations = %f rotations/second", rotations, rots_per_second);
-    // printf("Windspeed is %f m/s = %f mph", windspeed, windspeed*2.237);
+    // printf("Windspeed is %f m/s = %f mph", windspeed, windspeed*MPH_PER_M_PER_S);
 }
 
 #if TEST == 1

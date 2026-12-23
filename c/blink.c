@@ -6,32 +6,37 @@
 #include <unistd.h>
 #include "test.h"
 
+// GPIO pin to turn on and off
+#define PIN_NUMBER 17
+// How long it stays on and off
+#define BLINK_SECONDS 1
+
 int blink () {
   // uses BCM numbering of the GPIOs and directly accesses the GPIO registers.
   wiringPiSetupGpio();
 
   // pin mode ..(INPUT, OUTPUT, PWM_OUTPUT, GPIO_CLOCK)
-  // set pin 17 to input
-  pinMode(17, OUTPUT);
+  // set the pin to output
+  pinMode(PIN_NUMBER, OUTPUT);
 
   // pull up/down mode (PUD_OFF, PUD_UP, PUD_DOWN) => down
-  // pullUpDnControl(17, PUD_DOWN);
+  // pullUpDnControl(PIN_NUMBER, PUD_DOWN);
 
-  // get state of pin 17
-  int value = digitalRead(17);
+  // get state of the pin
+  int value = digitalRead(PIN_NUMBER);
 
   if (HIGH == value)
   {
     // your code
     printf("Its high\n");
   }
-  digitalWrite(17, LOW);
+  digitalWrite(PIN_NUMBER, LOW);
   while (true) {
     printf("Loop\n");
-    digitalWrite(17, HIGH);	
-    sleep(1);
-    digitalWrite(17, LOW);
-    sleep(1);
+    digitalWrite(PIN_NUMBER, HIGH);	
+    sleep(BLINK_SECONDS);
+    digitalWrite(PIN_NUMBER, LOW);
+    sleep(BLINK_SECONDS);
   }
 }
 

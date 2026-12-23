@@ -8,8 +8,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+// Most level changes in one answer: 2 for each of the 40 bits, and a few at the start
 #define MAXTIMINGS	85
+// GPIO pin of the sensor
 #define DHTPIN		17
+// Pulling the pin low for this long asks for a reading
+#define REQUEST_MILLISECONDS	18
+#define REQUEST_END_MICROSECONDS	40
+// Give up if the level stays the same for this many checks, also the most a uint8_t can hold
+#define MAX_COUNT	255
+// The first level changes are the sensor saying it is ready, not data
+#define FIRST_DATA_CHANGE	4
+// A high level that lasts for more checks than this is a 1
+#define ONE_BIT_COUNT	16
+#define DATA_BITS	40
+// Humidity, its decimals, temperature, its decimals and a checksum
 int dht11_dat[5] = { 0, 0, 0, 0, 0 };
  
 void read_dht11_dat()
@@ -23,9 +36,9 @@ void read_dht11_dat()
  
 	pinMode( DHTPIN, OUTPUT );
 	digitalWrite( DHTPIN, LOW );
-	delay( 18 );
+	delay( REQUEST_MILLISECONDS );
 	digitalWrite( DHTPIN, HIGH );
-	delayMicroseconds( 40 );
+	delayMicroseconds( REQUEST_END_MICROSECONDS );
 	pinMode( DHTPIN, INPUT );
  
 	for ( i = 0; i < MAXTIMINGS; i++ )
@@ -35,28 +48,29 @@ void read_dht11_dat()
 		{
 			counter++;
 			delayMicroseconds( 1 );
-			if ( counter == 255 )
+			if ( counter == MAX_COUNT )
 			{
 				break;
 			}
 		}
 		laststate = digitalRead( DHTPIN );
  
-		if ( counter == 255 )
+		if ( counter == MAX_COUNT )
 			break;
  
-		if ( (i >= 4) && (i % 2 == 0) )
+		if ( (i >= FIRST_DATA_CHANGE) && (i % 2 == 0) )
 		{
 			dht11_dat[j / 8] <<= 1;
-			if ( counter > 16 )
+			if ( counter > ONE_BIT_COUNT )
 				dht11_dat[j / 8] |= 1;
 			j++;
 		}
 	}
  
-	if ( (j >= 40) &&
+	if ( (j >= DATA_BITS) &&
 	     (dht11_dat[4] == ( (dht11_dat[0] + dht11_dat[1] + dht11_dat[2] + dht11_dat[3]) & 0xFF) ) )
 	{
+		// Celsius to Fahrenheit
 		f = dht11_dat[2] * 9. / 5. + 32;
 		printf( "Humidity = %d.%d %% Temperature = %d.%d C (%.1f F)\n",
 			dht11_dat[0], dht11_dat[1], dht11_dat[2], dht11_dat[3], f );

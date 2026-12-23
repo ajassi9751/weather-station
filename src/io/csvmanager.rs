@@ -1,11 +1,19 @@
 #[cfg(not(feature = "rust_only"))]
 use crate::c::ctime::get_c_time;
 use crate::io::csv::csv;
+use crate::io::data::RAIN_DECIMALS;
 use chrono::{Datelike, Duration, Local};
 use std::fs::{File, create_dir_all, metadata, read_to_string, rename, write};
 use std::io::Write;
 
+// The folder for the csv files, inside the folder the program is started from
 const HOME_DIRECTORY: &'static str = "data/";
+// Remembers the name of the csv that was used last
+const MANAGER_FILE: &'static str = "csvmanager.txt";
+// Csv files are named after the monday of their week, for example 2026-12-21.csv
+const CSV_NAME_FORMAT: &'static str = "%Y-%m-%d.csv";
+// The smallest csv that makes sense has one value and the date
+const MIN_COLUMNS: usize = 2;
 
 #[cfg(feature = "rust_only")]
 fn get_c_time() -> String {
@@ -32,13 +40,9 @@ impl csvmanager {
         headers.push(String::from("Date and Time"));
         let mut temp_csv = csv::new_default();
         let vecsize = headers.len();
-        let result = read_to_string(HOME_DIRECTORY.to_owned() + "csvmanager.txt");
+        let result = read_to_string(HOME_DIRECTORY.to_owned() + MANAGER_FILE);
         let mut contents = String::from("");
-        let today = Local::now().date_naive();
-        let days_since_monday = today.weekday().num_days_from_monday() as i64;
-        let monday = today - Duration::days(days_since_monday);
-        let monday_str = monday.format("%Y-%m-%d").to_string();
-        let csvname = format!("{}.csv", monday_str);
+        let csvname = this_weeks_csv_name();
         if let Err(e) = add_missing_columns(&(HOME_DIRECTORY.to_owned() + &csvname), &headers) {
             eprintln!("Couldn't add new columns to {}: {}", csvname, e);
         }
@@ -46,7 +50,7 @@ impl csvmanager {
         match result {
             Ok(v) => contents = v,
             Err(_) => {
-                write(HOME_DIRECTORY.to_owned() + "csvmanager.txt", &csvname)
+                write(HOME_DIRECTORY.to_owned() + MANAGER_FILE, &csvname)
                     .expect("Error writing to file");
             }
         }
@@ -63,7 +67,7 @@ impl csvmanager {
             // Read the contents and parse them
         } else {
             // Write the this week to other file
-            write(HOME_DIRECTORY.to_owned() + "csvmanager.txt", &csvname)
+            write(HOME_DIRECTORY.to_owned() + MANAGER_FILE, &csvname)
                 .expect("Error writing to file");
         }
         let rowque: Vec<Option<String>> = vec![None; vecsize];
@@ -87,10 +91,11 @@ impl csvmanager {
             // Check this
             return;
         }
+        // Rain that is still waiting for the other sensors must not get lost, so add to it
         if adds_up {
             if let Some(waiting) = &self.rowque[position] {
                 let sum = waiting.parse::<f64>().unwrap_or(0.0) + value.parse::<f64>().unwrap_or(0.0);
-                value = format!("{:.3}", sum);
+                value = format!("{:.1$}", sum, RAIN_DECIMALS);
             }
         }
         // A newer value replaces one that is still waiting
@@ -150,10 +155,7 @@ impl csvmanager {
     // Gets the path of the csv right now
     // Changes the csv if needed but idk if that should be done here
     fn get_csv_path(&mut self) -> &str {
-        let today = Local::now().date_naive();
-        let days_since_monday = today.weekday().num_days_from_monday() as i64;
-        let monday = today - Duration::days(days_since_monday);
-        let csvpath = format!("{}{}.csv", HOME_DIRECTORY, monday.format("%Y-%m-%d"));
+        let csvpath = HOME_DIRECTORY.to_owned() + &this_weeks_csv_name();
         if self.prevcsvpath.is_empty() {
             // A file with the name of the date of this week's monday
             self.prevcsvpath = csvpath;
@@ -172,10 +174,18 @@ impl csvmanager {
         self.currentcsv.remove_body();
         // csvmanager.txt holds the file name without the folder, same as in new()
         let csvname = self.prevcsvpath.trim_start_matches(HOME_DIRECTORY);
-        if let Err(e) = write(HOME_DIRECTORY.to_owned() + "csvmanager.txt", csvname) {
+        if let Err(e) = write(HOME_DIRECTORY.to_owned() + MANAGER_FILE, csvname) {
             eprintln!("Couldn't update csvmanager.txt: {}", e);
         }
     }
+}
+
+// The name of the csv for the week we are in now
+fn this_weeks_csv_name() -> String {
+    let today = Local::now().date_naive();
+    let days_since_monday = today.weekday().num_days_from_monday() as i64;
+    let monday = today - Duration::days(days_since_monday);
+    monday.format(CSV_NAME_FORMAT).to_string()
 }
 
 // If this week's file is from before a sensor was added, give its rows empty cells for the new columns
@@ -189,7 +199,7 @@ fn add_missing_columns(file_path: &str, headers: &[String]) -> std::io::Result<(
     };
     let mut lines = contents.lines();
     let old_columns = lines.next().map_or(0, |line| line.split(',').count());
-    if old_columns < 2 || old_columns >= headers.len() {
+    if old_columns < MIN_COLUMNS || old_columns >= headers.len() {
         return Ok(());
     }
     let new_cells = ",".repeat(headers.len() - old_columns);

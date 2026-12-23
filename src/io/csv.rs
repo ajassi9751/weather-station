@@ -65,6 +65,7 @@ impl csv {
         let mut line = row.join(",") + "\n";
         // If a power cut left a half written row, start on a new line
         if file.metadata()?.len() > 0 {
+            // Look at only the last byte of the file
             let mut last = [0u8; 1];
             file.seek(SeekFrom::End(-1))?;
             file.read_exact(&mut last)?;
@@ -124,9 +125,7 @@ impl csv {
                     body.push(current_vec.clone());
                     current_vec = Vec::new();
                 } else {
-                    // Idk if this works
-                    let mut buf = [0u8; 4];
-                    current_element += char.encode_utf8(&mut buf);
+                    current_element.push(char);
                 }
             }
         }

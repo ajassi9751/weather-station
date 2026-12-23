@@ -6,20 +6,23 @@
 #include <unistd.h>
 #include "test.h"
 
+// GPIO pin to read, the wind sensor
 #define PIN_NUMBER 18
+// Time between readings, 20 ms
+#define READ_MICROSECONDS 20000
 
 void readPin () {
 	// uses BCM numbering of the GPIOs and directly accesses the GPIO registers.
 	wiringPiSetupGpio();
 
 	// pin mode ..(INPUT, OUTPUT, PWM_OUTPUT, GPIO_CLOCK)
-	// set pin 17 to input
+	// set the pin to input
 	pinMode(PIN_NUMBER, INPUT);
 
 	// pull up/down mode (PUD_OFF, PUD_UP, PUD_DOWN) => down
-	// pullUpDnControl(17, PUD_DOWN);
+	// pullUpDnControl(PIN_NUMBER, PUD_DOWN);
 
-	// get state of pin 17
+	// get state of the pin
 
 	while (true) {
 		// printf("Loop\n");
@@ -32,7 +35,7 @@ void readPin () {
 		else {
 			printf("Its low\n");
 		}
-		delayMicroseconds(20000);
+		delayMicroseconds(READ_MICROSECONDS);
 	// 	sleep(1);
 	}
 }
