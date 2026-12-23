@@ -2,7 +2,8 @@
 use crate::c::ctime::get_c_time;
 use crate::io::csv::csv;
 use chrono::{Datelike, Duration, Local};
-use std::fs::{create_dir_all, metadata, read_to_string, write};
+use std::fs::{File, create_dir_all, metadata, read_to_string, rename, write};
+use std::io::Write;
 
 const HOME_DIRECTORY: &'static str = "data/";
 
@@ -31,7 +32,6 @@ impl csvmanager {
         headers.push(String::from("Date and Time"));
         let mut temp_csv = csv::new_default();
         let vecsize = headers.len();
-        temp_csv.give_headers(headers);
         let result = read_to_string(HOME_DIRECTORY.to_owned() + "csvmanager.txt");
         let mut contents = String::from("");
         let today = Local::now().date_naive();
@@ -39,6 +39,10 @@ impl csvmanager {
         let monday = today - Duration::days(days_since_monday);
         let monday_str = monday.format("%Y-%m-%d").to_string();
         let csvname = format!("{}.csv", monday_str);
+        if let Err(e) = add_missing_columns(&(HOME_DIRECTORY.to_owned() + &csvname), &headers) {
+            eprintln!("Couldn't add new columns to {}: {}", csvname, e);
+        }
+        temp_csv.give_headers(headers);
         match result {
             Ok(v) => contents = v,
             Err(_) => {
@@ -75,12 +79,19 @@ impl csvmanager {
     // This is the main function that users will interact with
     // Makes it easy to just shove whatever data in here and it handles the rest
     pub fn give_data<T: MatchIntoType>(&mut self, data: T) {
+        let adds_up = data.adds_up();
         // I love this syntax
-        let (value, position) = data.match_into_type();
+        let (mut value, position) = data.match_into_type();
         // Make sure position isn't out of the Vec or the last element (reserved for dates)
         if position >= self.rowque.len() - 1 {
             // Check this
             return;
+        }
+        if adds_up {
+            if let Some(waiting) = &self.rowque[position] {
+                let sum = waiting.parse::<f64>().unwrap_or(0.0) + value.parse::<f64>().unwrap_or(0.0);
+                value = format!("{:.3}", sum);
+            }
         }
         // A newer value replaces one that is still waiting
         self.rowque[position] = Some(value);
@@ -167,6 +178,82 @@ impl csvmanager {
     }
 }
 
+// If this week's file is from before a sensor was added, give its rows empty cells for the new columns
+// New columns go before the date, which stays last
+fn add_missing_columns(file_path: &str, headers: &[String]) -> std::io::Result<()> {
+    let contents = match read_to_string(file_path) {
+        Ok(v) => v,
+        // There is no file yet, it will get the right headers when it is made
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut lines = contents.lines();
+    let old_columns = lines.next().map_or(0, |line| line.split(',').count());
+    if old_columns < 2 || old_columns >= headers.len() {
+        return Ok(());
+    }
+    let new_cells = ",".repeat(headers.len() - old_columns);
+    let mut updated = headers.join(",") + "\n";
+    for line in lines {
+        match line.rsplit_once(',') {
+            // Leave rows that a power cut has broken as they are
+            Some((values, date)) if line.split(',').count() == old_columns => {
+                updated += &format!("{}{},{}\n", values, new_cells, date);
+            }
+            _ => updated += &format!("{}\n", line),
+        }
+    }
+    // Write a second file and swap them, so a power cut can't lose the rows
+    let temp_path = file_path.to_owned() + ".tmp";
+    let mut file = File::create(&temp_path)?;
+    file.write_all(updated.as_bytes())?;
+    file.sync_all()?;
+    rename(&temp_path, file_path)
+}
+
 pub trait MatchIntoType {
     fn match_into_type(self) -> (String, usize);
+    // True if a newer value is added to one that is still waiting, instead of replacing it
+    fn adds_up(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::io::data::Data;
+
+    fn headers() -> Vec<String> {
+        ["T", "H", "P", "W", "Rain (mm)", "Date and Time"].map(String::from).to_vec()
+    }
+
+    #[test]
+    fn waiting_rain_adds_up() {
+        let mut man = csvmanager {
+            currentcsv: csv::new_default(),
+            rowque: vec![None; 6],
+            prevcsvpath: String::new(),
+        };
+        man.give_data(Data::Rain(0.174));
+        man.give_data(Data::Rain(0.348));
+        man.give_data(Data::WindSpeed(1.0));
+        man.give_data(Data::WindSpeed(2.0));
+        assert_eq!(man.rowque[4].as_deref(), Some("0.522"));
+        assert_eq!(man.rowque[3].as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn old_files_get_the_new_column() {
+        let path = std::env::temp_dir().join(format!("weather-station-{}.csv", std::process::id()));
+        let path = path.to_str().unwrap();
+        write(path, "T,H,P,W,Date and Time\n1,2,3,4,Mon\n,,,4,Tue\n1,2\n").unwrap();
+        let expected = "T,H,P,W,Rain (mm),Date and Time\n1,2,3,4,,Mon\n,,,4,,Tue\n1,2\n";
+        // The second time there is nothing left to do
+        for _ in 0..2 {
+            add_missing_columns(path, &headers()).unwrap();
+            assert_eq!(read_to_string(path).unwrap(), expected);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 }

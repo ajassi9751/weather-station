@@ -8,6 +8,8 @@ mod io;
 mod bme280;
 #[cfg(any(test, not(feature = "no_pi")))]
 mod dht11;
+#[cfg(any(test, not(feature = "no_pi")))]
+mod rain_gauge;
 #[cfg(not(feature = "no_pi"))]
 mod sensor_tests;
 // Used for multithreading and data collection
@@ -44,13 +46,15 @@ fn main() {
             String::from("Tempurature"),
             String::from("Humidity"),
             String::from("Air Pressure"),
-            String::from("Wind Speed (m/s)")
+            String::from("Wind Speed (m/s)"),
+            String::from("Rain (mm)")
         ];
         let mut csvman = csvmanager::new(headers);
         csvman.give_data(Data::Tempurature(1.0));
         csvman.give_data(Data::Humidity(2.0));
         csvman.give_data(Data::AirPressure(3.0));
         csvman.give_data(Data::WindSpeed(4.0));
+        csvman.give_data(Data::Rain(5.0));
     }
     #[cfg(not(feature = "rust_only"))]
     {
@@ -76,10 +80,13 @@ fn pi_data() {
         String::from("Tempurature (C°)"),
         String::from("Humidity (%)"),
         String::from("Air Pressure (hPa)"),
-        String::from("Wind Speed (m/s)")
+        String::from("Wind Speed (m/s)"),
+        String::from("Rain (mm)")
     ];
     // The csv manager instance
     let csvman: Arc<Mutex<csvmanager>> = Arc::new(Mutex::new(csvmanager::new(headers)));
+    // Do this before the threads start, wiringPi can't be set up by two threads at once
+    rain_gauge::setup();
     // Handles for threads
     let mut handles = vec![];
     // Wind speed
@@ -127,6 +134,30 @@ fn pi_data() {
                     }
                     // Wait for the next reading
                     thread::sleep(time::Duration::from_secs(DATA_FREQUENCY));
+                }
+            }
+        );
+        handles.push(handle);
+    }
+    // Rain
+    {
+        let csvman_clone = Arc::clone(&csvman);
+        let handle = thread::spawn(
+            move || {
+                let mut counter = rain_gauge::TipCounter::new(rain_gauge::read_level());
+                let mut tips = 0;
+                let mut last_given = time::Instant::now();
+                loop {
+                    thread::sleep(rain_gauge::POLL_TIME);
+                    if counter.tipped(rain_gauge::read_level(), time::Instant::now()) {
+                        tips += 1;
+                    }
+                    if last_given.elapsed() >= time::Duration::from_secs(DATA_FREQUENCY) {
+                        last_given = time::Instant::now();
+                        let mut man = csvman_clone.lock().expect("Couldn't obtain mutex lock");
+                        man.give_data(Data::Rain(f64::from(tips) * rain_gauge::MM_PER_TIP));
+                        tips = 0;
+                    }
                 }
             }
         );

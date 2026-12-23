@@ -1,7 +1,7 @@
 // Small programs for checking one sensor at a time, for example: cargo run -- bme280
 use crate::c::{wind_speed, wiring_pi};
-use crate::{bme280, dht11};
-use std::{thread::sleep, time::Duration};
+use crate::{bme280, dht11, rain_gauge};
+use std::{thread::sleep, time::{Duration, Instant}};
 
 const WIND_SENSOR_PIN: i32 = 18;
 
@@ -11,6 +11,7 @@ const USAGE: &str = "Run without arguments to collect data, or check one sensor:
   find-bme280    look for a BME280 on every I2C bus
   wind           measure the wind speed for 10 seconds
   reflector      show what the wind sensor sees, black or white
+  rain           count the tips of the rain gauge, also for calibrating it
   dht11 [pin]    read a DHT11, on GPIO 22 unless you give another pin";
 
 pub fn run(args: &[String]) {
@@ -21,6 +22,7 @@ pub fn run(args: &[String]) {
         ["find-bme280"] => find_bme280(),
         ["wind"] => wind_speed::print_wind_speed(),
         ["reflector"] => print_reflector(),
+        ["rain"] => print_rain(),
         ["dht11"] => print_dht11(22),
         ["dht11", pin] if pin.parse::<u8>().is_ok_and(|pin| pin < 28) => print_dht11(pin.parse().unwrap()),
         _ => {
@@ -104,6 +106,23 @@ fn print_reflector() {
             last = Some(level);
         }
         sleep(Duration::from_millis(1));
+    }
+}
+
+fn print_rain() {
+    let name = |level| if level == wiring_pi::LOW { "low" } else { "high" };
+    rain_gauge::setup();
+    let start = rain_gauge::read_level();
+    let mut counter = rain_gauge::TipCounter::new(start);
+    let mut tips = 0;
+    println!("The sensor is {}. Waiting for the bucket to tip...", name(start));
+    loop {
+        let level = rain_gauge::read_level();
+        if counter.tipped(level, Instant::now()) {
+            tips += 1;
+            println!("Tip {}, the sensor is {}: {:.3} mm of rain", tips, name(level), f64::from(tips) * rain_gauge::MM_PER_TIP);
+        }
+        sleep(rain_gauge::POLL_TIME);
     }
 }
 

@@ -41,7 +41,17 @@ To check one sensor at a time (add a wrong word to see all the choices):
 ```Bash
 cargo run -- bme280
 cargo run -- wind
+cargo run -- rain
 ```
+
+The rain gauge is the 3d printed tipping bucket from https://www.instructables.com/DIY-Arduino-Rain-Gauge/ \
+Its magnetic sensor goes on GPIO17 (pin 11), 3.3V and ground, which is connector J4 on our circuit board\
+Never let the sensor's signal wire reach 5V, because that can damage the Pi\
+Glue the magnet so the sensor is on in one resting position of the bucket and off in the other\
+The "Rain (mm)" column is the rain since the row before it, so add rows up to get the total
+
+To calibrate the rain gauge, run `cargo run -- rain`, slowly pour in a measured amount of water (at least 100 ml) and count the tips\
+Then set ML_PER_TIP in src/rain_gauge.rs to the ml of water divided by the tips
 
 To start the program when the Pi boots, change the user and paths in weather-station.service to match your Pi, then run:
 ```Bash
